@@ -1,0 +1,24 @@
+name: Build Geode Mod (Windows)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build for Win64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          target: Win64
+
+      - name: Upload .geode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EditorEyedropper-Win64
+          path: ${{ steps.build.outputs.build-output }}
