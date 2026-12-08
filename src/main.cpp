@@ -165,6 +165,9 @@ protected:
         bg->setContentSize({260.f, 230.f});
         bg->setPosition(winSize / 2.f);
         m_mainLayer->addChild(bg);
+        m_buttonMenu = CCMenu::create();
+        m_buttonMenu->setPosition(winSize / 2.f);
+        m_mainLayer->addChild(m_buttonMenu, 10);
 
         auto title = CCLabelBMFont::create("Builder Toolkit", "goldFont.fnt");
         title->setScale(0.75f);
