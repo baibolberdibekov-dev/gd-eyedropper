@@ -151,6 +151,9 @@ protected:
         bg->setContentSize({370.f, 250.f});
         bg->setPosition(winSize / 2.f);
         m_mainLayer->addChild(bg);
+        m_buttonMenu = CCMenu::create();
+        m_buttonMenu->setPosition(winSize / 2.f);
+        m_mainLayer->addChild(m_buttonMenu, 10);
 
         auto title = CCLabelBMFont::create(
             fmt::format("Color Grading ({} channels)", m_originals.size()).c_str(),
