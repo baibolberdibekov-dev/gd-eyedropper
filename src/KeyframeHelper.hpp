@@ -147,7 +147,7 @@ protected:
         if (!editor || !ui) return;
 
         // Назначаем свободную группу всем выделенным объектам
-        int targetGroup = editor->getNextFreeGroupID(nullptr);
+        int targetGroup = editor->getNextFreeGroupID({});
         if (ui->m_selectedObject) {
             ui->m_selectedObject->addToGroup(targetGroup);
         } else if (ui->m_selectedObjects) {
