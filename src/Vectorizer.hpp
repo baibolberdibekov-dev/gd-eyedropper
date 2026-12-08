@@ -91,6 +91,9 @@ protected:
         bg->setContentSize({370.f, 230.f});
         bg->setPosition(winSize / 2.f);
         m_mainLayer->addChild(bg);
+        m_buttonMenu = CCMenu::create();
+        m_buttonMenu->setPosition(winSize / 2.f);
+        m_mainLayer->addChild(m_buttonMenu, 10);
 
         auto title = CCLabelBMFont::create("Image Vectorizer (Quadtree)", "goldFont.fnt");
         title->setScale(0.68f);
