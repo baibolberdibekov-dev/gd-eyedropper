@@ -4,8 +4,8 @@
 		"win": "2.2081"
 	},
 	"id": "custom.eyedropper",
-	"name": "Editor Eyedropper",
-	"version": "v1.0.1",
+	"name": "Builder Toolkit",
+	"version": "v2.0.0",
 	"developer": "nepo",
-	"description": "eyedropper in gd."
+	"description": "Eyedropper, Color Grading, Keyframe Helper & Image Vectorizer for GD Editor."
 }
