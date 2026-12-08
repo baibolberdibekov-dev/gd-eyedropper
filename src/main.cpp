@@ -1,8 +1,12 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
+#include "ColorGrading.hpp"
+#include "KeyframeHelper.hpp"
+#include "Vectorizer.hpp"
 
 using namespace geode::prelude;
 
+// === 1. ПИПЕТКА ===
 class EyedropperLayer : public CCLayer {
 protected:
     EditorUI* m_editorUI = nullptr;
@@ -19,7 +23,6 @@ protected:
         this->setTouchEnabled(true);
         this->setKeypadEnabled(true);
 
-        // Плашка предпросмотра цвета рядом с курсором
         m_previewBox = CCNode::create();
         m_previewBox->setVisible(false);
 
@@ -84,9 +87,7 @@ protected:
     }
 
     void finish(bool applyColor) {
-        if (m_editorUI) {
-            m_editorUI->setVisible(true);
-        }
+        if (m_editorUI) m_editorUI->setVisible(true);
 
         if (applyColor) {
             auto hex = fmt::format("#{:02X}{:02X}{:02X}", m_currentColor.r, m_currentColor.g, m_currentColor.b);
@@ -123,46 +124,117 @@ protected:
                 }
             }
         }
-
         this->removeFromParent();
     }
 
-    bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
-        updatePreview(touch->getLocation());
-        return true;
-    }
-
-    void ccTouchMoved(CCTouch* touch, CCEvent*) override {
-        updatePreview(touch->getLocation());
-    }
-
-    void ccTouchEnded(CCTouch* touch, CCEvent*) override {
-        m_currentColor = readPixelAt(touch->getLocation());
-        finish(true);
-    }
-
-    void ccTouchCancelled(CCTouch*, CCEvent*) override {
-        finish(false);
-    }
-
-    void keyBackClicked() override {
-        finish(false);
-    }
+    bool ccTouchBegan(CCTouch* touch, CCEvent*) override { updatePreview(touch->getLocation()); return true; }
+    void ccTouchMoved(CCTouch* touch, CCEvent*) override { updatePreview(touch->getLocation()); }
+    void ccTouchEnded(CCTouch* touch, CCEvent*) override { m_currentColor = readPixelAt(touch->getLocation()); finish(true); }
+    void ccTouchCancelled(CCTouch*, CCEvent*) override { finish(false); }
+    void keyBackClicked() override { finish(false); }
 
 public:
     static EyedropperLayer* create(EditorUI* ui) {
         auto ret = new EyedropperLayer();
-        if (ret && ret->init(ui)) {
-            ret->autorelease();
-            return ret;
-        }
+        if (ret && ret->init(ui)) { ret->autorelease(); return ret; }
         CC_SAFE_DELETE(ret);
         return nullptr;
     }
 };
 
-// Добавляем кнопку "Pick" прямо на главный экран редактора
-class $modify(EyedropperEditorUI, EditorUI) {
+// === 2. ОБЩЕЕ МЕНЮ ИНСТРУМЕНТОВ ===
+class ToolkitMenuPopup : public FLAlertLayer {
+protected:
+    EditorUI* m_editorUI = nullptr;
+
+    void addToolButton(const char* text, const char* bgFile, float y, SEL_MenuHandler cb) {
+        auto spr = ButtonSprite::create(text, "goldFont.fnt", bgFile, 0.8f);
+        spr->setScale(0.75f);
+        auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
+        btn->setPosition({0.f, y});
+        m_buttonMenu->addChild(btn);
+    }
+
+    bool init(EditorUI* ui) {
+        if (!FLAlertLayer::init(140)) return false;
+        m_editorUI = ui;
+
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+
+        auto bg = CCScale9Sprite::create("GJ_square01.png");
+        bg->setContentSize({260.f, 230.f});
+        bg->setPosition(winSize / 2.f);
+        m_mainLayer->addChild(bg);
+
+        auto title = CCLabelBMFont::create("Builder Toolkit", "goldFont.fnt");
+        title->setScale(0.75f);
+        title->setPosition({winSize.width / 2.f, winSize.height / 2.f + 92.f});
+        m_mainLayer->addChild(title);
+
+        addToolButton("Eyedropper",      "GJ_button_05.png",  48.f, menu_selector(ToolkitMenuPopup::onEyedropper));
+        addToolButton("Color Grading",   "GJ_button_01.png",   6.f, menu_selector(ToolkitMenuPopup::onColorGrading));
+        addToolButton("Keyframe Helper", "GJ_button_04.png", -36.f, menu_selector(ToolkitMenuPopup::onKeyframeHelper));
+        addToolButton("Image Vectorizer","GJ_button_02.png", -78.f, menu_selector(ToolkitMenuPopup::onVectorizer));
+
+        auto closeSpr = CCSprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
+        closeSpr->setScale(0.75f);
+        auto closeBtn = CCMenuItemSpriteExtra::create(closeSpr, this, menu_selector(ToolkitMenuPopup::onClose));
+        closeBtn->setPosition({-122.f, 106.f});
+        m_buttonMenu->addChild(closeBtn);
+
+        return true;
+    }
+
+    void onEyedropper(CCObject*) {
+        auto ui = m_editorUI;
+        this->removeFromParent();
+        auto scene = CCDirector::sharedDirector()->getRunningScene();
+        if (scene && ui && !scene->getChildByID("eyedropper-layer"_spr)) {
+            ui->setVisible(false);
+            scene->addChild(EyedropperLayer::create(ui), 9999);
+        }
+    }
+
+    void onColorGrading(CCObject*) {
+        this->removeFromParent();
+        ColorGradingPopup::create()->show();
+    }
+
+    void onKeyframeHelper(CCObject*) {
+        this->removeFromParent();
+        auto scene = CCDirector::sharedDirector()->getRunningScene();
+        if (!scene) return;
+        if (auto existing = scene->getChildByID("keyframe-helper-panel"_spr)) {
+            existing->removeFromParent();
+        } else {
+            scene->addChild(KeyframeHelperPanel::create(), 500);
+        }
+    }
+
+    void onVectorizer(CCObject*) {
+        this->removeFromParent();
+        VectorizerPopup::create()->show();
+    }
+
+    void onClose(CCObject*) {
+        this->removeFromParent();
+    }
+
+    void keyBackClicked() override {
+        onClose(nullptr);
+    }
+
+public:
+    static ToolkitMenuPopup* create(EditorUI* ui) {
+        auto ret = new ToolkitMenuPopup();
+        if (ret && ret->init(ui)) { ret->autorelease(); return ret; }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+};
+
+// === 3. КНОПКА "TOOLS" В РЕДАКТОРЕ ===
+class $modify(BuilderToolkitEditorUI, EditorUI) {
     bool init(LevelEditorLayer* editorLayer) {
         if (!EditorUI::init(editorLayer)) return false;
 
@@ -170,18 +242,17 @@ class $modify(EyedropperEditorUI, EditorUI) {
 
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
-        menu->setID("eyedropper-editor-menu"_spr);
+        menu->setID("builder-toolkit-menu"_spr);
 
-        auto spr = ButtonSprite::create("Pick", "goldFont.fnt", "GJ_button_05.png", 0.75f);
+        auto spr = ButtonSprite::create("Tools", "goldFont.fnt", "GJ_button_05.png", 0.75f);
         spr->setScale(0.6f);
 
         auto btn = CCMenuItemSpriteExtra::create(
             spr,
             this,
-            menu_selector(EyedropperEditorUI::onOpenEyedropper)
+            menu_selector(BuilderToolkitEditorUI::onOpenToolkit)
         );
-        btn->setID("eyedropper-editor-btn"_spr);
-        // Размещаем сверху по центру-слева (между иконкой глаза и ползунком)
+        btn->setID("builder-toolkit-btn"_spr);
         btn->setPosition({winSize.width / 2.f - 105.f, winSize.height - 20.f});
 
         menu->addChild(btn);
@@ -190,11 +261,7 @@ class $modify(EyedropperEditorUI, EditorUI) {
         return true;
     }
 
-    void onOpenEyedropper(CCObject*) {
-        auto scene = CCDirector::sharedDirector()->getRunningScene();
-        if (!scene || scene->getChildByID("eyedropper-layer"_spr)) return;
-
-        this->setVisible(false);
-        scene->addChild(EyedropperLayer::create(this), 9999);
+    void onOpenToolkit(CCObject*) {
+        ToolkitMenuPopup::create(this)->show();
     }
 };
