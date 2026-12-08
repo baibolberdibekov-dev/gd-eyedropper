@@ -1,25 +1,27 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/ColorSelectPopup.hpp>
+#include <vector>
 
 using namespace geode::prelude;
 
-// Полноэкранный слой-перехватчик для выбора пикселя
 class EyedropperLayer : public CCLayer {
 protected:
     ColorSelectPopup* m_popup = nullptr;
+    std::vector<CCNode*> m_hiddenNodes;
     CCNode* m_previewBox = nullptr;
     CCLayerColor* m_swatch = nullptr;
     CCLabelBMFont* m_hexLabel = nullptr;
     ccColor3B m_currentColor = {255, 255, 255};
 
-    bool init(ColorSelectPopup* popup) {
+    bool init(ColorSelectPopup* popup, std::vector<CCNode*> hiddenNodes) {
         if (!CCLayer::init()) return false;
 
         m_popup = popup;
+        m_hiddenNodes = std::move(hiddenNodes);
         this->setTouchEnabled(true);
         this->setKeypadEnabled(true);
 
-        // Плашка предпросмотра цвета (смещена от курсора, чтобы пипетка не читала саму себя)
+        // Плашка предпросмотра цвета
         m_previewBox = CCNode::create();
         m_previewBox->setVisible(false);
 
@@ -39,7 +41,6 @@ protected:
 
         this->addChild(m_previewBox, 10);
 
-        // Подсказка сверху экрана
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto hint = CCLabelBMFont::create("Click or drag to pick color (ESC to cancel)", "bigFont.fnt");
         hint->setScale(0.45f);
@@ -50,12 +51,10 @@ protected:
         return true;
     }
 
-    // Регистрируем высокий приоритет касаний, чтобы клик не ушёл в редактор
     void registerWithTouchDispatcher() override {
         CCTouchDispatcher::get()->addTargetedDelegate(this, -512, true);
     }
 
-    // Считываем цвет пикселя из OpenGL-буфера по координатам экрана
     ccColor3B readPixelAt(CCPoint glPos) {
         auto glView = CCEGLView::sharedOpenGLView();
         auto viewPort = glView->getViewPortRect();
@@ -80,7 +79,6 @@ protected:
         auto hex = fmt::format("#{:02X}{:02X}{:02X}", m_currentColor.r, m_currentColor.g, m_currentColor.b);
         m_hexLabel->setString(hex.c_str());
 
-        // Ставим плашку чуть выше курсора (или ниже, если курсор у самого верхнего края)
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         float offsetY = (pos.y > winSize.height - 60.f) ? -55.f : 25.f;
         m_previewBox->setPosition({pos.x, pos.y + offsetY});
@@ -88,19 +86,22 @@ protected:
     }
 
     void finish(bool applyColor) {
-        if (m_popup) {
-            m_popup->setVisible(true);
-            if (applyColor) {
-                if (m_popup->m_colorPicker) {
-                    m_popup->m_colorPicker->setColorValue(m_currentColor);
-                }
-                m_popup->colorValueChanged(m_currentColor);
-
-                auto hex = fmt::format("#{:02X}{:02X}{:02X}", m_currentColor.r, m_currentColor.g, m_currentColor.b);
-                clipboard::write(hex);
-                Notification::create(fmt::format("Picked {}", hex), NotificationIcon::Success, 1.2f)->show();
-            }
+        // Возвращаем все скрытые окна (SELECT COLOR, список слотов и т.д.)
+        for (auto* node : m_hiddenNodes) {
+            if (node) node->setVisible(true);
         }
+
+        if (m_popup && applyColor) {
+            if (m_popup->m_colorPicker) {
+                m_popup->m_colorPicker->setColorValue(m_currentColor);
+            }
+            m_popup->colorValueChanged(m_currentColor);
+
+            auto hex = fmt::format("#{:02X}{:02X}{:02X}", m_currentColor.r, m_currentColor.g, m_currentColor.b);
+            clipboard::write(hex);
+            Notification::create(fmt::format("Picked {}", hex), NotificationIcon::Success, 1.2f)->show();
+        }
+
         this->removeFromParent();
     }
 
@@ -127,9 +128,9 @@ protected:
     }
 
 public:
-    static EyedropperLayer* create(ColorSelectPopup* popup) {
+    static EyedropperLayer* create(ColorSelectPopup* popup, std::vector<CCNode*> hiddenNodes) {
         auto ret = new EyedropperLayer();
-        if (ret && ret->init(popup)) {
+        if (ret && ret->init(popup, std::move(hiddenNodes))) {
             ret->autorelease();
             return ret;
         }
@@ -138,15 +139,12 @@ public:
     }
 };
 
-// Добавляем кнопку "Pick" в окно выбора цвета редактора
-// Добавляем кнопку "Pick" в окно выбора цвета редактора
 class $modify(EyedropperColorPopup, ColorSelectPopup) {
     bool init(EffectGameObject* effect, CCArray* array, ColorAction* action) {
         if (!ColorSelectPopup::init(effect, array, action)) return false;
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-        // Создаём своё меню поверх окна, чтобы не зависеть от координат m_buttonMenu
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
         menu->setID("eyedropper-menu"_spr);
@@ -160,11 +158,11 @@ class $modify(EyedropperColorPopup, ColorSelectPopup) {
             menu_selector(EyedropperColorPopup::onStartEyedropper)
         );
         btn->setID("eyedropper-btn"_spr);
-        // Размещаем в свободном месте в правом нижнем углу окна SELECT COLOR
         btn->setPosition({winSize.width / 2.f + 125.f, winSize.height / 2.f - 105.f});
 
         menu->addChild(btn);
-        m_mainLayer->addChild(menu, 10);
+        // Добавляем поверх всего окна, чтобы Better Picker не перекрывал кнопку
+        this->addChild(menu, 100);
 
         return true;
     }
@@ -173,8 +171,19 @@ class $modify(EyedropperColorPopup, ColorSelectPopup) {
         auto scene = CCDirector::sharedDirector()->getRunningScene();
         if (!scene) return;
 
-        this->setVisible(false);
-        auto picker = EyedropperLayer::create(this);
+        // Скрываем все открытые окна поверх редактора, оставляя сам уровень видимым
+        auto editor = LevelEditorLayer::get();
+        std::vector<CCNode*> hiddenNodes;
+
+        for (auto* child : CCArrayExt<CCNode*>(scene->getChildren())) {
+            if (child == editor) continue;
+            if (child->isVisible()) {
+                child->setVisible(false);
+                hiddenNodes.push_back(child);
+            }
+        }
+
+        auto picker = EyedropperLayer::create(this, std::move(hiddenNodes));
         scene->addChild(picker, 9999);
     }
 };
