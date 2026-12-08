@@ -140,8 +140,11 @@ public:
 };
 
 class $modify(EyedropperColorPopup, ColorSelectPopup) {
-    bool init(EffectGameObject* effect, CCArray* array, ColorAction* action) {
-        if (!ColorSelectPopup::init(effect, array, action)) return false;
+    void show() {
+        ColorSelectPopup::show();
+
+        // Не добавляем кнопку повторно, если она уже есть
+        if (this->getChildByID("eyedropper-menu"_spr)) return;
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
 
@@ -161,17 +164,15 @@ class $modify(EyedropperColorPopup, ColorSelectPopup) {
         btn->setPosition({winSize.width / 2.f + 125.f, winSize.height / 2.f - 105.f});
 
         menu->addChild(btn);
-        // Добавляем поверх всего окна, чтобы Better Picker не перекрывал кнопку
-        this->addChild(menu, 100);
+        this->addChild(menu, 999);
 
-        return true;
+        Notification::create("Eyedropper active", NotificationIcon::Info, 0.8f)->show();
     }
 
     void onStartEyedropper(CCObject*) {
         auto scene = CCDirector::sharedDirector()->getRunningScene();
         if (!scene) return;
 
-        // Скрываем все открытые окна поверх редактора, оставляя сам уровень видимым
         auto editor = LevelEditorLayer::get();
         std::vector<CCNode*> hiddenNodes;
 
