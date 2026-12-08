@@ -1,0 +1,11 @@
+{
+	"geode": "5.11.2",
+	"gd": {
+		"win": "2.2081"
+	},
+	"id": "custom.eyedropper",
+	"name": "Editor Eyedropper",
+	"version": "v1.0.0",
+	"developer": "neponyato",
+	"description": "eyedropper in gd."
+}
