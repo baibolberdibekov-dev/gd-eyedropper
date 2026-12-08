@@ -139,24 +139,32 @@ public:
 };
 
 // Добавляем кнопку "Pick" в окно выбора цвета редактора
+// Добавляем кнопку "Pick" в окно выбора цвета редактора
 class $modify(EyedropperColorPopup, ColorSelectPopup) {
     bool init(EffectGameObject* effect, CCArray* array, ColorAction* action) {
         if (!ColorSelectPopup::init(effect, array, action)) return false;
 
-        if (m_buttonMenu) {
-            auto spr = ButtonSprite::create("Pick", "goldFont.fnt", "GJ_button_05.png", 0.75f);
-            spr->setScale(0.65f);
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-            auto btn = CCMenuItemSpriteExtra::create(
-                spr,
-                this,
-                menu_selector(EyedropperColorPopup::onStartEyedropper)
-            );
-            btn->setID("eyedropper-btn"_spr);
-            // Размещаем кнопку в левой нижней части окна выбора цвета
-            btn->setPosition({-165.f, -110.f});
-            m_buttonMenu->addChild(btn);
-        }
+        // Создаём своё меню поверх окна, чтобы не зависеть от координат m_buttonMenu
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        menu->setID("eyedropper-menu"_spr);
+
+        auto spr = ButtonSprite::create("Pick", "goldFont.fnt", "GJ_button_05.png", 0.75f);
+        spr->setScale(0.75f);
+
+        auto btn = CCMenuItemSpriteExtra::create(
+            spr,
+            this,
+            menu_selector(EyedropperColorPopup::onStartEyedropper)
+        );
+        btn->setID("eyedropper-btn"_spr);
+        // Размещаем в свободном месте в правом нижнем углу окна SELECT COLOR
+        btn->setPosition({winSize.width / 2.f + 125.f, winSize.height / 2.f - 105.f});
+
+        menu->addChild(btn);
+        m_mainLayer->addChild(menu, 10);
 
         return true;
     }
