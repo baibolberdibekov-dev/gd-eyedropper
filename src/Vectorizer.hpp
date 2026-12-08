@@ -26,6 +26,7 @@ struct QuadNode {
 class VectorizerPopup : public FLAlertLayer {
 protected:
     std::string m_selectedPath;
+    bool m_isPicking = false;
     CCLabelBMFont* m_fileLbl = nullptr;
     Slider* m_limitSlider = nullptr;
     Slider* m_scaleSlider = nullptr;
@@ -91,6 +92,7 @@ protected:
         bg->setContentSize({370.f, 230.f});
         bg->setPosition(winSize / 2.f);
         m_mainLayer->addChild(bg);
+
         m_buttonMenu = CCMenu::create();
         m_buttonMenu->setPosition(winSize / 2.f);
         m_mainLayer->addChild(m_buttonMenu, 10);
@@ -151,7 +153,7 @@ protected:
 
         onSliderChanged(nullptr);
 
-        // Cancel & Generate
+        // Close & Generate
         auto cancelSpr = ButtonSprite::create("Close", "goldFont.fnt", "GJ_button_06.png", 0.8f);
         cancelSpr->setScale(0.75f);
         auto cancelBtn = CCMenuItemSpriteExtra::create(cancelSpr, this, menu_selector(VectorizerPopup::onClose));
@@ -182,20 +184,36 @@ protected:
 
     void onPickFile(CCObject*) {
 #ifdef GEODE_IS_WINDOWS
-        char filename[MAX_PATH] = "";
-        OPENFILENAMEA ofn = {};
-        ofn.lStructSize = sizeof(ofn);
-        ofn.lpstrFilter = "Images (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0All Files (*.*)\0*.*\0";
-        ofn.lpstrFile = filename;
-        ofn.nMaxFile = MAX_PATH;
-        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (m_isPicking) return;
+        m_isPicking = true;
 
-        if (GetOpenFileNameA(&ofn)) {
-            m_selectedPath = filename;
-            auto slash = m_selectedPath.find_last_of("\\/");
-            std::string shortName = (slash != std::string::npos) ? m_selectedPath.substr(slash + 1) : m_selectedPath;
-            m_fileLbl->setString(shortName.c_str());
-        }
+        geode::Ref<VectorizerPopup> self = this;
+        Loader::get()->queueInMainThread([self]() {
+            char filename[MAX_PATH] = "";
+            OPENFILENAMEA ofn = {};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = GetActiveWindow();
+            ofn.lpstrFilter = "Images (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0All Files (*.*)\0*.*\0";
+            ofn.lpstrFile = filename;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+            if (GetOpenFileNameA(&ofn)) {
+                self->m_selectedPath = filename;
+                auto slash = self->m_selectedPath.find_last_of("\\/");
+                std::string shortName = (slash != std::string::npos)
+                    ? self->m_selectedPath.substr(slash + 1)
+                    : self->m_selectedPath;
+                if (self->m_fileLbl) {
+                    self->m_fileLbl->setString(shortName.c_str());
+                }
+            }
+
+            // Снимаем блокировку на следующем кадре, чтобы клик по "Отмена/Открыть" не провалился в кнопку
+            Loader::get()->queueInMainThread([self]() {
+                self->m_isPicking = false;
+            });
+        });
 #endif
     }
 
