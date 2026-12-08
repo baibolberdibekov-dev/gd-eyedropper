@@ -5,7 +5,7 @@
 	},
 	"id": "custom.eyedropper",
 	"name": "Editor Eyedropper",
-	"version": "v1.0.0",
+	"version": "v1.0.1",
 	"developer": "nepo",
 	"description": "eyedropper in gd."
 }
