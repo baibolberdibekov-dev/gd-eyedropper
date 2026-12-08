@@ -1,42 +1,38 @@
 #include <Geode/Geode.hpp>
-#include <Geode/modify/ColorSelectPopup.hpp>
-#include <vector>
+#include <Geode/modify/EditorUI.hpp>
 
 using namespace geode::prelude;
 
 class EyedropperLayer : public CCLayer {
 protected:
-    ColorSelectPopup* m_popup = nullptr;
-    std::vector<CCNode*> m_hiddenNodes;
     CCNode* m_previewBox = nullptr;
     CCLayerColor* m_swatch = nullptr;
     CCLabelBMFont* m_hexLabel = nullptr;
     ccColor3B m_currentColor = {255, 255, 255};
 
-    bool init(ColorSelectPopup* popup, std::vector<CCNode*> hiddenNodes) {
+    bool init() override {
         if (!CCLayer::init()) return false;
 
-        m_popup = popup;
-        m_hiddenNodes = std::move(hiddenNodes);
+        this->setID("eyedropper-layer"_spr);
         this->setTouchEnabled(true);
         this->setKeypadEnabled(true);
 
-        // Плашка предпросмотра цвета
+        // Плашка предпросмотра цвета рядом с курсором
         m_previewBox = CCNode::create();
         m_previewBox->setVisible(false);
 
-        auto bg = CCLayerColor::create({20, 20, 20, 210}, 92.f, 34.f);
-        bg->setPosition({-46.f, 0.f});
+        auto bg = CCLayerColor::create({20, 20, 20, 215}, 96.f, 34.f);
+        bg->setPosition({-48.f, 0.f});
         m_previewBox->addChild(bg);
 
         m_swatch = CCLayerColor::create({255, 255, 255, 255}, 24.f, 24.f);
-        m_swatch->setPosition({-41.f, 5.f});
+        m_swatch->setPosition({-43.f, 5.f});
         m_previewBox->addChild(m_swatch);
 
         m_hexLabel = CCLabelBMFont::create("#FFFFFF", "chatFont.fnt");
         m_hexLabel->setScale(0.65f);
         m_hexLabel->setAnchorPoint({0.f, 0.5f});
-        m_hexLabel->setPosition({-12.f, 17.f});
+        m_hexLabel->setPosition({-14.f, 17.f});
         m_previewBox->addChild(m_hexLabel);
 
         this->addChild(m_previewBox, 10);
@@ -44,7 +40,7 @@ protected:
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto hint = CCLabelBMFont::create("Click or drag to pick color (ESC to cancel)", "bigFont.fnt");
         hint->setScale(0.45f);
-        hint->setOpacity(200);
+        hint->setOpacity(210);
         hint->setPosition({winSize.width / 2.f, winSize.height - 22.f});
         this->addChild(hint, 10);
 
@@ -85,24 +81,50 @@ protected:
         m_previewBox->setVisible(true);
     }
 
-    void finish(bool applyColor) {
-        // Возвращаем все скрытые окна (SELECT COLOR, список слотов и т.д.)
-        for (auto* node : m_hiddenNodes) {
-            if (node) node->setVisible(true);
+    void applyPickedColor() {
+        auto hex = fmt::format("#{:02X}{:02X}{:02X}", m_currentColor.r, m_currentColor.g, m_currentColor.b);
+        clipboard::write(hex);
+
+        auto ui = EditorUI::get();
+        auto editor = LevelEditorLayer::get();
+        if (!ui || !editor) {
+            Notification::create(fmt::format("Copied {}", hex), NotificationIcon::Success, 1.2f)->show();
+            return;
         }
 
-        if (m_popup && applyColor) {
-            if (m_popup->m_colorPicker) {
-                m_popup->m_colorPicker->setColorValue(m_currentColor);
-            }
-            m_popup->colorValueChanged(m_currentColor);
-
-            auto hex = fmt::format("#{:02X}{:02X}{:02X}", m_currentColor.r, m_currentColor.g, m_currentColor.b);
-            clipboard::write(hex);
-            Notification::create(fmt::format("Picked {}", hex), NotificationIcon::Success, 1.2f)->show();
+        // Берём выделенный объект (один или первый из группы)
+        GameObject* obj = ui->m_selectedObject;
+        if (!obj && ui->m_selectedObjects && ui->m_selectedObjects->count() > 0) {
+            obj = static_cast<GameObject*>(ui->m_selectedObjects->objectAtIndex(0));
         }
 
-        this->removeFromParent();
+        if (!obj) {
+            Notification::create(fmt::format("Copied {} (no object selected)", hex), NotificationIcon::Info, 1.5f)->show();
+            return;
+        }
+
+        // Определяем ID цветового канала объекта (Base, а если не задан — Detail)
+        int colorID = 0;
+        if (obj->m_baseColor && obj->m_baseColor->m_colorID > 0) {
+            colorID = obj->m_baseColor->m_colorID;
+        } else if (obj->m_detailColor && obj->m_detailColor->m_colorID > 0) {
+            colorID = obj->m_detailColor->m_colorID;
+        }
+
+        if (colorID <= 0) {
+            Notification::create(fmt::format("Copied {} (assign a color slot first!)", hex), NotificationIcon::Warning, 1.8f)->show();
+            return;
+        }
+
+        // Красим найденный цветовой канал
+        auto effectMgr = editor->m_levelSettings->m_effectManager;
+        if (auto action = effectMgr->getColorAction(colorID)) {
+            action->m_fromColor = m_currentColor;
+            action->m_toColor = m_currentColor;
+            Notification::create(fmt::format("Color {} -> {}", colorID, hex), NotificationIcon::Success, 1.5f)->show();
+        } else {
+            Notification::create(fmt::format("Copied {}", hex), NotificationIcon::Info, 1.2f)->show();
+        }
     }
 
     bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
@@ -116,21 +138,22 @@ protected:
 
     void ccTouchEnded(CCTouch* touch, CCEvent*) override {
         m_currentColor = readPixelAt(touch->getLocation());
-        finish(true);
+        applyPickedColor();
+        this->removeFromParent();
     }
 
     void ccTouchCancelled(CCTouch*, CCEvent*) override {
-        finish(false);
+        this->removeFromParent();
     }
 
     void keyBackClicked() override {
-        finish(false);
+        this->removeFromParent();
     }
 
 public:
-    static EyedropperLayer* create(ColorSelectPopup* popup, std::vector<CCNode*> hiddenNodes) {
+    static EyedropperLayer* create() {
         auto ret = new EyedropperLayer();
-        if (ret && ret->init(popup, std::move(hiddenNodes))) {
+        if (ret && ret->init()) {
             ret->autorelease();
             return ret;
         }
@@ -139,52 +162,16 @@ public:
     }
 };
 
-class $modify(EyedropperColorPopup, ColorSelectPopup) {
-    void show() {
-        ColorSelectPopup::show();
-
-        // Не добавляем кнопку повторно, если она уже есть
-        if (this->getChildByID("eyedropper-menu"_spr)) return;
-
-        auto winSize = CCDirector::sharedDirector()->getWinSize();
-
-        auto menu = CCMenu::create();
-        menu->setPosition({0.f, 0.f});
-        menu->setID("eyedropper-menu"_spr);
-
-        auto spr = ButtonSprite::create("Pick", "goldFont.fnt", "GJ_button_05.png", 0.75f);
-        spr->setScale(0.75f);
-
-        auto btn = CCMenuItemSpriteExtra::create(
-            spr,
-            this,
-            menu_selector(EyedropperColorPopup::onStartEyedropper)
-        );
-        btn->setID("eyedropper-btn"_spr);
-        btn->setPosition({winSize.width / 2.f + 125.f, winSize.height / 2.f - 105.f});
-
-        menu->addChild(btn);
-        this->addChild(menu, 999);
-
-        Notification::create("Eyedropper active", NotificationIcon::Info, 0.8f)->show();
-    }
-
-    void onStartEyedropper(CCObject*) {
-        auto scene = CCDirector::sharedDirector()->getRunningScene();
-        if (!scene) return;
-
-        auto editor = LevelEditorLayer::get();
-        std::vector<CCNode*> hiddenNodes;
-
-        for (auto* child : CCArrayExt<CCNode*>(scene->getChildren())) {
-            if (child == editor) continue;
-            if (child->isVisible()) {
-                child->setVisible(false);
-                hiddenNodes.push_back(child);
+// Запуск пипетки по клавише P в редакторе
+class $modify(EyedropperEditorUI, EditorUI) {
+    void keyDown(enumKeyCodes key) {
+        if (key == enumKeyCodes::KEY_P) {
+            auto scene = CCDirector::sharedDirector()->getRunningScene();
+            if (scene && !scene->getChildByID("eyedropper-layer"_spr)) {
+                scene->addChild(EyedropperLayer::create(), 9999);
             }
+            return;
         }
-
-        auto picker = EyedropperLayer::create(this, std::move(hiddenNodes));
-        scene->addChild(picker, 9999);
+        EditorUI::keyDown(key);
     }
 };
