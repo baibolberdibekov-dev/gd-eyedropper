@@ -59,7 +59,6 @@ protected:
         float cx = winSize.width / 2.f;
         float cy = winSize.height - 58.f;
 
-        // Статус и длительность шага
         m_statusLbl = CCLabelBMFont::create("Frames: 0", "goldFont.fnt");
         m_statusLbl->setScale(0.45f);
         m_statusLbl->setPosition({cx - 95.f, cy + 13.f});
@@ -70,7 +69,6 @@ protected:
         m_durLbl->setPosition({cx - 95.f, cy - 11.f});
         this->addChild(m_durLbl, 5);
 
-        // Кнопки - / + для длительности кадра
         auto minusSpr = ButtonSprite::create("-", "goldFont.fnt", "GJ_button_04.png", 0.7f);
         minusSpr->setScale(0.45f);
         auto minusBtn = CCMenuItemSpriteExtra::create(minusSpr, this, menu_selector(KeyframeHelperPanel::onDurMinus));
@@ -83,21 +81,18 @@ protected:
         plusBtn->setPosition({cx - 65.f, cy - 11.f});
         menu->addChild(plusBtn);
 
-        // + Frame
         auto recSpr = ButtonSprite::create("+ Frame", "goldFont.fnt", "GJ_button_01.png", 0.8f);
         recSpr->setScale(0.55f);
         auto recBtn = CCMenuItemSpriteExtra::create(recSpr, this, menu_selector(KeyframeHelperPanel::onRecordFrame));
         recBtn->setPosition({cx - 10.f, cy});
         menu->addChild(recBtn);
 
-        // Bake
         auto bakeSpr = ButtonSprite::create("Bake", "goldFont.fnt", "GJ_button_05.png", 0.8f);
         bakeSpr->setScale(0.55f);
         auto bakeBtn = CCMenuItemSpriteExtra::create(bakeSpr, this, menu_selector(KeyframeHelperPanel::onBake));
         bakeBtn->setPosition({cx + 60.f, cy});
         menu->addChild(bakeBtn);
 
-        // Clear / Close
         auto closeSpr = CCSprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
         closeSpr->setScale(0.55f);
         auto closeBtn = CCMenuItemSpriteExtra::create(closeSpr, this, menu_selector(KeyframeHelperPanel::onClose));
@@ -146,8 +141,10 @@ protected:
         auto ui = EditorUI::get();
         if (!editor || !ui) return;
 
-        // Назначаем свободную группу всем выделенным объектам
+        // 1. Выделяем свободную группу для самого объекта (Target) и отдельную для кадров (Anim)
         int targetGroup = editor->getNextFreeGroupID({});
+        int animGroup = editor->getNextFreeGroupID({targetGroup});
+
         if (ui->m_selectedObject) {
             ui->m_selectedObject->addToGroup(targetGroup);
         } else if (ui->m_selectedObjects) {
@@ -156,36 +153,36 @@ protected:
             }
         }
 
-        int animGroup = targetGroup + 1;
         auto const& f0 = m_frames[0];
-
         std::string objStr;
-        // Генерируем нативные Keyframe-объекты (ID 3032)
+
+        // 2. Генерируем нативные Keyframe-объекты (ID 3032)
+        // 57 = Group ID (все стрелки обязаны быть в одной группе animGroup!)
+        // 10 = Duration, 30 = Easing (1 = Ease In Out)
+        // 373 = Keyframe Group ID, 374 = Index кадра
         for (size_t i = 0; i < m_frames.size(); ++i) {
             auto const& f = m_frames[i];
             float dRot = f.rotation - f0.rotation;
             float sX = (std::fabs(f0.scaleX) > 0.001f) ? (f.scaleX / f0.scaleX) : 1.f;
             float sY = (std::fabs(f0.scaleY) > 0.001f) ? (f.scaleY / f0.scaleY) : 1.f;
 
-            // 1=3032 (Keyframe), 2=X, 3=Y, 6=rot, 128=scaleX, 129=scaleY,
-            // 373=animGroupID, 374=index, 375=duration, 376=easing(1=EaseInOut)
             objStr += fmt::format(
-                "1,3032,2,{:.2f},3,{:.2f},6,{:.2f},128,{:.3f},129,{:.3f},373,{},374,{},375,{:.2f},376,1;",
-                f.pos.x, f.pos.y, dRot, sX, sY, animGroup, i, f.duration
+                "1,3032,2,{:.2f},3,{:.2f},6,{:.2f},128,{:.3f},129,{:.3f},57,{},10,{:.2f},30,1,373,{},374,{};",
+                f.pos.x, f.pos.y, dRot, sX, sY, animGroup, f.duration, animGroup, i
             );
         }
 
-        // Генерируем Keyframe Animate триггер (ID 3033) чуть левее 1-го кадра
-        // 76=Animation Group ID, 51=Target Group ID
+        // 3. Генерируем Keyframe Animate триггер (ID 3033) левее 1-го кадра
+        // 76 = Animation Group ID, 51 = Target Group ID, 71 = Parent ID
         objStr += fmt::format(
-            "1,3033,2,{:.2f},3,{:.2f},76,{},51,{};",
-            f0.pos.x - 60.f, f0.pos.y, animGroup, targetGroup
+            "1,3033,2,{:.2f},3,{:.2f},76,{},51,{},71,{};",
+            f0.pos.x - 60.f, f0.pos.y, animGroup, targetGroup, targetGroup
         );
 
         editor->createObjectsFromString(objStr, true, false);
 
         Notification::create(
-            fmt::format("Baked {} frames! Target G{}, Anim G{}", m_frames.size(), targetGroup, animGroup),
+            fmt::format("Baked {} frames! Obj G{}, Keyframes G{}", m_frames.size(), targetGroup, animGroup),
             NotificationIcon::Success, 2.5f
         )->show();
 
